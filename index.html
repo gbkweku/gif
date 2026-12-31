@@ -24,8 +24,8 @@
   ╔══════════════════════════════════════════════════════════════════════════╗
   ║  HOW TO EDIT PAUL'S LETTER FOR MODELLE                                   ║
   ║  Scroll down to the <script> section and edit `const LETTER_CONFIG = {}` ║
-  ║  You can update the title, message, promises, sign-off, or add Paul's    ║
-  ║  WhatsApp number (digits only, e.g. "233XXXXXXXXX") for direct replies.  ║
+  ║  You can update the title, message, promises, sign-off, song, or add     ║
+  ║  Paul's WhatsApp number (digits only, e.g. "233XXXXXXXXX") for replies.  ║
   ╚══════════════════════════════════════════════════════════════════════════╝
   -->
 
@@ -963,13 +963,13 @@
   <header class="top-bar" id="top-bar">
     <span class="top-brand" id="top-brand">For Modelle</span>
     <div class="top-actions">
-      <button type="button" class="bar-btn" id="music-btn" aria-pressed="false" aria-label="Play gentle piano music">
+      <button type="button" class="bar-btn" id="music-btn" aria-pressed="false" aria-label="Play Gyakie - Rent Free">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 18V5l12-2v13"></path>
           <circle cx="6" cy="18" r="3"></circle>
           <circle cx="18" cy="16" r="3"></circle>
         </svg>
-        <span id="music-label">Play Music</span>
+        <span id="music-label">Play Song</span>
         <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
       </button>
       <button type="button" class="bar-btn" id="bar-replay-btn" aria-label="Close and replay envelope">
@@ -1130,6 +1130,12 @@
     </footer>
   </article>
 
+  <!-- Background Song (dual paths work for both built dist/ and raw folder Netlify Drop) -->
+  <audio id="bg-song" preload="auto" loop playsinline aria-label="Gyakie — Rent Free">
+    <source src="./assets/aistudio/Gyakie-Rent-Free_d43738b5.mp3" type="audio/mpeg" />
+    <source src="./public/assets/aistudio/Gyakie-Rent-Free_d43738b5.mp3" type="audio/mpeg" />
+  </audio>
+
   <!-- =======================================================================
        EASY CUSTOMIZATION & INTERACTIVE SCRIPT
        ======================================================================= -->
@@ -1141,6 +1147,10 @@
       sealInitial: "M",
       pageTitle: "Before You Make Your Final Decision ❤️",
       openButtonText: "Open my letter",
+
+      // Background Song
+      songTitle: "Gyakie — Rent Free",
+      songUrl: "./assets/aistudio/Gyakie-Rent-Free_d43738b5.mp3",
 
       // Optional: Put Paul's WhatsApp number with country code (digits only, e.g. "233241234567")
       // Leave empty ("") and WhatsApp will simply let her pick Paul from her chats.
@@ -1186,6 +1196,7 @@
       const topBar = $("top-bar");
       const musicBtn = $("music-btn");
       const musicLabel = $("music-label");
+      const bgSong = $("bg-song");
       const barReplayBtn = $("bar-replay-btn");
       const footerReplayBtn = $("footer-replay-btn");
       const copyLinkBtn = $("copy-link-btn");
@@ -1361,11 +1372,25 @@
         rafId = requestAnimationFrame(tick);
       }
 
-      // Gentle ambient Web Audio piano chords (self-contained, soft & tender)
+      // Background song (Gyakie - Rent Free) with Web Audio piano chord fallback
       let audioCtx = null;
       let isPlaying = false;
+      let usingFallback = false;
+      let userMuted = false;
+      let songLoadFailed = false;
+      let hasOpened = false;
       let musicTimer = null;
       let step = 0;
+
+      const DEFAULT_SONG_URL = "./assets/aistudio/Gyakie-Rent-Free_d43738b5.mp3";
+      if (bgSong && LETTER_CONFIG.songUrl && LETTER_CONFIG.songUrl !== DEFAULT_SONG_URL) {
+        bgSong.src = LETTER_CONFIG.songUrl;
+        bgSong.load();
+      }
+      if (bgSong) {
+        bgSong.volume = 0.82;
+        bgSong.setAttribute("aria-label", LETTER_CONFIG.songTitle || "Background song");
+      }
 
       const chords = [
         [220.0, 261.63, 329.63, 392.0],  // Am7
@@ -1418,24 +1443,26 @@
         isPlaying = playing;
         musicBtn.classList.toggle("playing", playing);
         musicBtn.setAttribute("aria-pressed", playing ? "true" : "false");
-        musicBtn.setAttribute("aria-label", playing ? "Mute piano music" : "Play gentle piano music");
-        musicLabel.textContent = playing ? "Mute Music" : "Play Music";
+        const title = LETTER_CONFIG.songTitle || "music";
+        musicBtn.setAttribute("aria-label", playing ? "Mute " + title : "Play " + title);
+        musicLabel.textContent = playing ? "Mute Song" : "Play Song";
       }
 
-      function startMusic() {
+      function startFallbackPiano() {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
+        usingFallback = true;
         if (!audioCtx) audioCtx = new AC();
         if (audioCtx.state === "suspended") audioCtx.resume();
         setMusicState(true);
 
         const tick = () => {
-          if (!isPlaying) return;
+          if (!isPlaying || !usingFallback) return;
           const ci = Math.floor((step % 32) / 8);
           if (step % 8 === 0) {
             chords[ci].forEach((f, idx) => {
               setTimeout(() => {
-                if (isPlaying) playNote(f, 3.6, 0.02);
+                if (isPlaying && usingFallback) playNote(f, 3.6, 0.02);
               }, idx * 140);
             });
           }
@@ -1449,15 +1476,92 @@
         musicTimer = setInterval(tick, 620);
       }
 
-      function stopMusic() {
+      function stopFallbackPiano() {
         clearInterval(musicTimer);
         musicTimer = null;
+        usingFallback = false;
+      }
+
+      function startMusic() {
+        userMuted = false;
+        if (bgSong && !songLoadFailed) {
+          stopFallbackPiano();
+          const playPromise = bgSong.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise
+              .then(() => {
+                setMusicState(true);
+              })
+              .catch(() => {
+                if (songLoadFailed && !userMuted) {
+                  startFallbackPiano();
+                } else {
+                  setMusicState(false);
+                }
+              });
+          }
+          return;
+        }
+        startFallbackPiano();
+      }
+
+      function stopMusic() {
+        userMuted = true;
+        stopFallbackPiano();
+        if (bgSong) {
+          try { bgSong.pause(); } catch (_) {}
+        }
         setMusicState(false);
+      }
+
+      if (bgSong) {
+        const sources = bgSong.querySelectorAll("source");
+        let failedSources = 0;
+        const onAllSourcesFailed = () => {
+          songLoadFailed = true;
+          if (!userMuted && hasOpened && bgSong.paused) {
+            startFallbackPiano();
+          }
+        };
+        if (sources.length > 0) {
+          sources.forEach((src) => {
+            src.addEventListener("error", () => {
+              failedSources++;
+              if (failedSources >= sources.length) onAllSourcesFailed();
+            });
+          });
+        }
+        bgSong.addEventListener("error", () => {
+          if (sources.length === 0 || bgSong.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+            onAllSourcesFailed();
+          }
+        });
+        bgSong.addEventListener("play", () => {
+          stopFallbackPiano();
+          setMusicState(true);
+        });
+        bgSong.addEventListener("playing", () => {
+          stopFallbackPiano();
+          setMusicState(true);
+        });
+        bgSong.addEventListener("pause", () => {
+          if (!usingFallback) setMusicState(false);
+        });
+        bgSong.addEventListener("ended", () => {
+          if (!bgSong.loop && !usingFallback) setMusicState(false);
+        });
       }
 
       musicBtn.addEventListener("click", () => {
         if (isPlaying) stopMusic();
         else startMusic();
+      });
+
+      // Safety-net click unlock for strict iOS/WhatsApp in-app browsers
+      document.addEventListener("click", (e) => {
+        if (!hasOpened || userMuted || isPlaying) return;
+        if (e.target && e.target.closest && e.target.closest("#music-btn")) return;
+        startMusic();
       });
 
       // Open Envelope -> Reveal Letter
@@ -1466,6 +1570,9 @@
       function openLetter() {
         if (isOpening) return;
         isOpening = true;
+        hasOpened = true;
+        // Start song synchronously inside the user's tap gesture
+        startMusic();
         envelopeStage.classList.add("is-opening");
         openBtn.disabled = true;
 
