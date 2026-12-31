@@ -2289,6 +2289,14 @@
     </footer>
   </article>
 
+  <!-- Background Song (MP3 first for universal browser/WhatsApp playback; dual paths work on dist/ and raw Netlify Drop ZIPs) -->
+  <audio id="bg-song" preload="auto" loop playsinline aria-label="Background birthday song">
+    <source src="./assets/aistudio/birthday_song.mp3" type="audio/mpeg" />
+    <source src="./public/assets/aistudio/birthday_song.mp3" type="audio/mpeg" />
+    <source src="./assets/aistudio/FOLA_-_caricature__mp3.pm__9e80c6e0.m4a" type="audio/mp4" />
+    <source src="./public/assets/aistudio/FOLA_-_caricature__mp3.pm__9e80c6e0.m4a" type="audio/mp4" />
+  </audio>
+
   <!-- =======================================================================
        CUSTOMIZATION & INTERACTIVE SCRIPT
        ======================================================================= -->
@@ -2316,6 +2324,10 @@
       videoLead: "Tap play to watch.",
       videoCaption: "Always glowing, always loved.",
       videoUrl: "./assets/aistudio/WhatsApp_Video_2026-12-30_at_23.44.07_b4932e2d.mp4",
+
+      // Birthday Song (uploaded audio file — auto-plays when Cindy taps to open)
+      songTitle: "FOLA — Caricature",
+      songUrl: "./assets/aistudio/birthday_song.mp3",
 
       // Birthday Wish Message (shown when all 5 candles are blown out)
       wishMessage: "Your birthday wish is on its way to the stars — may this year be your sweetest yet, Cindy!",
@@ -2643,14 +2655,46 @@
         overtone.stop(now + duration + 0.05);
       }
 
-      function startMusic() {
+      const bgSong = $("bg-song");
+      let userMutedSong = false;
+      let songLoadFailed = false;
+      let songSourcesFailed = 0;
+      const totalSongSources = bgSong ? bgSong.querySelectorAll("source").length : 0;
+
+      if (bgSong) {
+        bgSong.querySelectorAll("source").forEach((srcEl) => {
+          srcEl.addEventListener("error", () => {
+            songSourcesFailed++;
+            if (totalSongSources > 0 && songSourcesFailed >= totalSongSources) {
+              songLoadFailed = true;
+            }
+          });
+        });
+        bgSong.addEventListener("play", () => setMusicUI(true));
+        bgSong.addEventListener("playing", () => setMusicUI(true));
+        bgSong.addEventListener("pause", () => {
+          if (!musicTimer) setMusicUI(false);
+        });
+        bgSong.addEventListener("ended", () => {
+          if (!musicTimer && bgSong.loop) {
+            bgSong.currentTime = 0;
+            bgSong.play().catch(() => {});
+          }
+        });
+      }
+
+      function setMusicUI(playing) {
+        isMusicPlaying = playing;
+        musicToggleBtn.classList.toggle("playing", playing);
+        musicToggleBtn.setAttribute("aria-pressed", playing ? "true" : "false");
+        musicToggleBtn.setAttribute("aria-label", playing ? "Mute music" : "Play music");
+        musicBtnLabel.textContent = playing ? "Mute Music" : "Play Music";
+      }
+
+      function startFallbackChimes() {
         const ctxA = ensureAudio();
         if (!ctxA) return;
-        isMusicPlaying = true;
-        musicToggleBtn.classList.add("playing");
-        musicToggleBtn.setAttribute("aria-pressed", "true");
-        musicToggleBtn.setAttribute("aria-label", "Mute birthday music");
-        musicBtnLabel.textContent = "Mute Music";
+        setMusicUI(true);
 
         const playStep = () => {
           if (!isMusicPlaying) return;
@@ -2674,17 +2718,45 @@
         musicTimer = setInterval(playStep, 480);
       }
 
-      function stopMusic() {
-        isMusicPlaying = false;
-        clearInterval(musicTimer);
-        musicTimer = null;
-        musicToggleBtn.classList.remove("playing");
-        musicToggleBtn.setAttribute("aria-pressed", "false");
-        musicToggleBtn.setAttribute("aria-label", "Play gentle birthday music");
-        musicBtnLabel.textContent = "Play Music";
+      function startMusic() {
+        userMutedSong = false;
+        if (bgSong && SURPRISE_CONFIG.songUrl && !songLoadFailed) {
+          bgSong.muted = false;
+          bgSong.volume = 0.9;
+          if (bgSong.readyState === 0 && bgSong.networkState === 3) {
+            try { bgSong.load(); } catch (_) {}
+          }
+          const p = bgSong.play();
+          if (p && typeof p.then === "function") {
+            p.then(() => {
+              setMusicUI(true);
+            }).catch(() => {
+              if (songLoadFailed) {
+                startFallbackChimes();
+              } else {
+                setMusicUI(false);
+              }
+            });
+          } else {
+            setMusicUI(true);
+          }
+          return;
+        }
+        startFallbackChimes();
       }
 
-      musicToggleBtn.addEventListener("click", () => {
+      function stopMusic() {
+        userMutedSong = true;
+        clearInterval(musicTimer);
+        musicTimer = null;
+        if (bgSong) {
+          try { bgSong.pause(); } catch (_) {}
+        }
+        setMusicUI(false);
+      }
+
+      musicToggleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
         if (isMusicPlaying) {
           stopMusic();
         } else {
@@ -2692,9 +2764,22 @@
         }
       });
 
-      // Soft sparkle chime on candle/unwrap interactions (only when music is turned on)
+      // Mobile/iOS safety net: if the browser blocked playback during the gift animation,
+      // unlock it cleanly on the next tap anywhere (unless Cindy intentionally muted it or is interacting with mute/video)
+      document.addEventListener("click", (e) => {
+        if (e.target && e.target.closest && (e.target.closest("#music-toggle-btn") || e.target.closest("#video-section"))) {
+          return;
+        }
+        const vid = $("keepsake-video");
+        const videoPlaying = vid && !vid.paused && !vid.ended;
+        if (isOpening && !userMutedSong && !videoPlaying && bgSong && bgSong.paused && !songLoadFailed) {
+          startMusic();
+        }
+      }, { passive: true });
+
+      // Soft sparkle chime on candle/unwrap interactions (only when music chimes fallback is active)
       function playSoftSparkle(baseFreq) {
-        if (!isMusicPlaying || !audioCtx) return;
+        if (!isMusicPlaying || !audioCtx || (bgSong && !bgSong.paused)) return;
         playChime(baseFreq || 659.25, 0.9, 0.04, "sine");
         setTimeout(() => playChime((baseFreq || 659.25) * 1.25, 1.0, 0.032, "sine"), 110);
       }
@@ -2707,6 +2792,9 @@
         isOpening = true;
         giftStage.classList.add("is-opening");
         openBtn.disabled = true;
+
+        // Start Cindy's birthday song right on this tap gesture!
+        startMusic();
 
         const rect = giftStage.getBoundingClientRect();
         const cx = rect.left + rect.width / 2;
