@@ -1,0 +1,6 @@
+{
+  "name": "Happy Birthday, Cindy",
+  "description": "A warm, romantic, mobile-first interactive birthday surprise card for Cindy with a 3D unwrap gift box, animated bouquet, interactive cake candles, love letter, photo memories, and gentle music-box chimes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
